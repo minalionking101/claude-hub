@@ -33,6 +33,7 @@ label{font-size:14px;color:var(--mut)}
 .thumb.tall{height:220px}.ph{display:flex;align-items:center;justify-content:center;font-size:40px}
 .shots{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.shots img{height:120px;max-width:100%;border-radius:8px;border:1px solid var(--bd);cursor:zoom-in}.shots img.big{height:auto;width:100%;cursor:zoom-out}
 .avatar{width:96px;height:96px;border-radius:50%;object-fit:cover;display:block;margin-bottom:8px}.avatar.sm{width:28px;height:28px;margin:0}
+a.btn{display:inline-block;text-decoration:none;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:7px 12px}a.btn.p{background:var(--ac);color:var(--acx);border-color:var(--ac)}
 .bar{height:10px;background:var(--bd);border-radius:6px;overflow:hidden}.bar>i{display:block;height:100%;width:0;background:var(--ac);transition:width .15s}
 </style>
 </head>
@@ -60,6 +61,7 @@ const img=(path,c)=>path?h('img',{src:pub(path),class:c,loading:'lazy',alt:''}):
 const avg=pid=>{const r=S.reviews.filter(x=>x.project_id===pid);return r.length?{v:r.reduce((a,b)=>a+b.rating,0)/r.length,n:r.length}:{v:0,n:0}};
 const stars=n=>'★'.repeat(Math.round(n))+'☆'.repeat(5-Math.round(n));
 const fmt=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const host=u=>{try{return new URL(u).hostname}catch(e){return 'another site'}};
 const tags=t=>(t||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>h('span',{class:'tag'},x));
 const shrink=async(f,max)=>{try{const b=await createImageBitmap(f),k=Math.min(1,max/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise((ok,no)=>c.toBlob(x=>x?ok(x):no(),'image/jpeg',.85))}catch(e){return f}};
 const mkProg=hide=>{const i=h('i'),t=h('div',{class:'m'},''),el=h('div',{style:'margin:10px 0',role:'progressbar'},h('div',{class:'bar'},i),t);if(hide)el.style.display='none';
@@ -142,25 +144,28 @@ function profile(){
 
 function upload(){
   if(!me())return h('div',{class:'card'},'Create your profile first so people know who shared this. ',h('button',{class:'p',onclick:()=>{S.view='profile';render(true)}},'Go to profile'));
-  const t=h('input',{maxlength:80}),d=h('textarea',{maxlength:1000}),g=h('input',{placeholder:'e.g. game, writing, tool'}),f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),btn=h('button',{class:'p'},'Publish project'),pr=mkProg(true),er=h('p',{class:'err'});
+  const t=h('input',{maxlength:80}),d=h('textarea',{maxlength:1000}),g=h('input',{placeholder:'e.g. game, writing, tool'}),f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),btn=h('button',{class:'p'},'Publish project'),pr=mkProg(true),er=h('p',{class:'err'}),lk=h('input',{type:'url',placeholder:'https://drive.google.com/…'});
   btn.onclick=async()=>{
     er.textContent='';
-    if(!t.value.trim()||!f.files[0]){er.textContent='A title and a file are required.';return}
-    if(f.files[0].size>MAX_MB*1048576){er.textContent='This file is '+fmt(f.files[0].size)+', but the maximum is '+MAX_MB+' MB. Compress it into a zip or split it into smaller parts.';return}
+    const link=lk.value.trim();
+    if(!t.value.trim()){er.textContent='A title is required.';return}
+    if(!f.files[0]&&!link){er.textContent='Add a project file or an external download link.';return}
+    if(link&&!/^https:\/\//i.test(link)){er.textContent='The link must start with https://';return}
+    if(f.files[0]&&f.files[0].size>MAX_MB*1048576){er.textContent='This file is '+fmt(f.files[0].size)+', but the maximum is '+MAX_MB+' MB. Compress it, or leave the file empty and add an external link instead.';return}
     btn.disabled=true;btn.textContent='Uploading…';pr.el.style.display='';pr.set(0,'Preparing');
     try{const file=f.files[0],cvB=cv.files[0]?await shrink(cv.files[0],900):null,shB=[];
       for(const s of [...ss.files].slice(0,4))shB.push(await shrink(s,1400));
-      const total=file.size+(cvB?cvB.size:0)+shB.reduce((a,b)=>a+b.size,0)||1;let done=0;
+      const total=(file?file.size:0)+(cvB?cvB.size:0)+shB.reduce((a,b)=>a+b.size,0)||1;let done=0;
       const run=async(bk,blob,nm)=>{const q=await up(bk,blob,nm,fr=>pr.set((done+fr*blob.size)/total,'Uploading'));done+=blob.size;return q};
-      const file_path=await run('files',file,file.name);
+      const file_path=file?await run('files',file,file.name):null;
       const cover_path=cvB?await run('images',cvB,'cover.jpg'):null,shots=[];
       for(const s of shB)shots.push(await run('images',s,'shot.jpg'));
       pr.set(1,'Saving');
-      const{data,error}=await sb.from('projects').insert({owner:uid,title:t.value.trim(),description:d.value.trim(),tags:g.value.trim(),file_path,file_name:file.name,file_size:file.size,cover_path,shots}).select().single();if(error)throw error;
+      const{data,error}=await sb.from('projects').insert({owner:uid,title:t.value.trim(),description:d.value.trim(),tags:g.value.trim(),file_path,file_name:file?file.name:null,file_size:file?file.size:null,external_url:link||null,cover_path,shots}).select().single();if(error)throw error;
       S.msg='';S.view='browse';await load();S.sel=data.id}
     catch(x){er.textContent='Upload failed: '+x.message+(/maximum allowed size/i.test(x.message)?' (limit: '+MAX_MB+' MB per file)':'');pr.el.style.display='none';btn.disabled=false;btn.textContent='Publish project';return}
     render(true)};
-  return h('div',{class:'card'},h('h2',{},'Share a project'),h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,h('label',{},'Project file (zip, html, md, pdf…). Maximum size: '+MAX_MB+' MB per file'),f,h('div',{class:'m',style:'margin:-6px 0 10px'},'Bigger project? Compress it into a zip first.'),h('label',{},'Thumbnail image (optional)'),cv,h('label',{},'Screenshots, up to 4 (optional)'),ss,er,pr.el,btn);
+  return h('div',{class:'card'},h('h2',{},'Share a project'),h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,h('label',{},'Project file (zip, html, md, pdf…). Maximum size: '+MAX_MB+' MB per file, optional if you add a link'),f,h('div',{class:'m',style:'margin:-6px 0 10px'},'Bigger than that? Skip the file and use an external link below.'),h('label',{},'Or an external download link (Google Drive, Dropbox…)'),lk,h('label',{},'Thumbnail image (optional)'),cv,h('label',{},'Screenshots, up to 4 (optional)'),ss,er,pr.el,btn);
 }
 
 function detail(){
@@ -187,9 +192,9 @@ function detail(){
     h('div',{class:'card',style:'margin-top:12px'},img(p.cover_path,'thumb tall'),h('h2',{},p.title),
       h('div',{class:'m row'},img(author?.photo_path,'avatar sm'),'by '+nameOf(p.owner)+(author?.bio?' — '+author.bio:'')),
       h('p',{},p.description),(p.shots&&p.shots.length)?h('div',{class:'shots'},p.shots.map(s=>{const i=img(s,'');i.addEventListener('click',()=>i.classList.toggle('big'));return i})):null,h('div',{},tags(p.tags)),
-      h('p',{class:'m'},r.n?h('span',{class:'st'},stars(r.v)):'No ratings yet',r.n?` ${r.v.toFixed(1)} from ${r.n}`:'',p.file_size?' · '+fmt(p.file_size):''),
-      dp.el,h('div',{class:'row'},dbtn,own?h('button',{onclick:()=>{S.edit=p.id;render(true)}},'✏️ Edit'):null,
-        own?h('button',{onclick:act(async()=>{chk(await sb.from('projects').delete().eq('id',p.id));sb.storage.from('files').remove([p.file_path]);rmImg([p.cover_path,...(p.shots||[])]);S.sel=null})},'Delete'):null)),
+      h('p',{class:'m'},r.n?h('span',{class:'st'},stars(r.v)):'No ratings yet',r.n?` ${r.v.toFixed(1)} from ${r.n}`:'',p.file_size?' · '+fmt(p.file_size):''),p.external_url?h('p',{class:'m'},'This project also has an external link to '+host(p.external_url)+'. Only open links from people you trust.'):null,
+      dp.el,h('div',{class:'row'},p.file_path?dbtn:null,p.external_url&&/^https:\/\//i.test(p.external_url)?h('a',{class:'btn'+(p.file_path?'':' p'),href:p.external_url,target:'_blank',rel:'noopener noreferrer'},'🔗 Open download link'):null,own?h('button',{onclick:()=>{S.edit=p.id;render(true)}},'✏️ Edit'):null,
+        own?h('button',{onclick:act(async()=>{chk(await sb.from('projects').delete().eq('id',p.id));if(p.file_path)sb.storage.from('files').remove([p.file_path]);rmImg([p.cover_path,...(p.shots||[])]);S.sel=null})},'Delete'):null)),
     h('div',{class:'card'},h('h2',{},'Rate & review'),h('div',{},sb5),rt,
       h('button',{class:'p',onclick:act(async()=>{if(!pick)throw new Error('Pick a star rating.');chk(await sb.from('reviews').upsert({project_id:p.id,user_id:uid,rating:pick,body:rt.value.trim()}))})},mine?'Update review':'Post review'),
       revs.map(x=>h('div',{style:'margin-top:12px'},h('div',{},nameOf(x.user_id),' ',h('span',{class:'st'},stars(x.rating))),h('div',{},x.body)))),
@@ -202,15 +207,18 @@ function editProj(){
   if(!p||p.owner!==uid){S.edit=null;return detail()}
   const t=h('input',{value:p.title,maxlength:80}),d=h('textarea',{maxlength:1000},p.description||''),g=h('input',{value:p.tags||''}),
     f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),
-    rmc=h('input',{type:'checkbox',style:'width:auto'}),btn=h('button',{class:'p'},'Save changes'),pr=mkProg(true),er=h('p',{class:'err'}),keep=new Set(p.shots||[]);
+    rmc=h('input',{type:'checkbox',style:'width:auto'}),btn=h('button',{class:'p'},'Save changes'),pr=mkProg(true),er=h('p',{class:'err'}),lk=h('input',{type:'url',value:p.external_url||'',placeholder:'https://drive.google.com/…'}),keep=new Set(p.shots||[]);
   const cur=h('div',{class:'shots'},(p.shots||[]).map(s=>{const i=img(s,''),b=h('button',{},'Remove');
     b.onclick=()=>{if(keep.has(s)){keep.delete(s);i.style.opacity=.3;b.textContent='Undo'}else{keep.add(s);i.style.opacity=1;b.textContent='Remove'}};return h('div',{},i,h('div',{},b))}));
   btn.onclick=async()=>{
     er.textContent='';
     if(!t.value.trim()){er.textContent='A title is required.';return}
+    const link=lk.value.trim();
+    if(link&&!/^https:\/\//i.test(link)){er.textContent='The link must start with https://';return}
+    if(!link&&!f.files[0]&&!p.file_path){er.textContent='Keep a file or add an external download link.';return}
     if(f.files[0]&&f.files[0].size>MAX_MB*1048576){er.textContent='This file is '+fmt(f.files[0].size)+', but the maximum is '+MAX_MB+' MB. Compress it into a zip first.';return}
     btn.disabled=true;btn.textContent='Saving…';
-    try{const u={title:t.value.trim(),description:d.value.trim(),tags:g.value.trim()},drop=[],dropFile=[];
+    try{const u={title:t.value.trim(),description:d.value.trim(),tags:g.value.trim(),external_url:link||null},drop=[],dropFile=[];
       pr.el.style.display='';pr.set(0,'Preparing');
       const cvB=cv.files[0]?await shrink(cv.files[0],900):null,shB=[],shots=[...keep];
       for(const s of [...ss.files])if(shots.length+shB.length<4)shB.push(await shrink(s,1400));
@@ -229,7 +237,7 @@ function editProj(){
     render(true)};
   return h('div',{class:'card'},h('h2',{},'Edit project'),
     h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,
-    h('label',{},'Replace project file (leave empty to keep '+(p.file_name||'current file')+'). Maximum size: '+MAX_MB+' MB'),f,
+    h('label',{},'Replace project file (leave empty to keep '+(p.file_name||'current file')+'). Maximum size: '+MAX_MB+' MB'),f,h('label',{},'External download link (Google Drive, Dropbox…). Leave empty for none'),lk,
     h('label',{},'New thumbnail (leave empty to keep current)'),cv,p.cover_path?h('label',{},rmc,' Remove current thumbnail'):null,
     h('div',{style:'margin-top:10px'},h('label',{},'Screenshots (max 4 total)')),cur,h('label',{},'Add screenshots'),ss,
     er,pr.el,h('div',{class:'row'},btn,h('button',{onclick:()=>{S.edit=null;S.msg='';render(true)}},'Cancel')));
