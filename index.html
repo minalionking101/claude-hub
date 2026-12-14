@@ -48,6 +48,7 @@ const SUPABASE_URL='https://avclexrmmeypbviobeun.supabase.co';
 const SUPABASE_KEY='sb_publishable_B9jdoOxVPcmbETRRLqP6rA_JbPpNPE6';
 // ===========================================================================
 
+const MAX_MB=50; // Supabase Free plan: maximum size of one file
 const h=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==='class')e.className=v;else if(x.startsWith('on'))e.addEventListener(x.slice(2),v);else e.setAttribute(x,v)}for(const c of k.flat())if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(c));return e};
 const S={session:null,mode:'login',profiles:{},projects:[],reviews:[],sugg:[],view:'browse',sel:null,edit:null,q:'',msg:'',info:'',ready:false};
 let sb=null,uid=null,dirty=false,asked=false;
@@ -90,7 +91,7 @@ function render(force){
   const authed=S.session&&S.mode!=='newpass';
   $nav.replaceChildren(...(authed?[['browse','Browse'],['upload','Upload'],['profile','My profile']].map(([v,l])=>h('button',{class:S.view===v&&!S.sel&&!S.edit?'on':'',onclick:()=>{S.view=v;S.sel=null;S.edit=null;S.msg='';S.info='';render(true)}},l)).concat(h('button',{onclick:()=>sb.auth.signOut()},'Log out')):[]));
   const v=!authed?auth():S.edit?editProj():S.sel?detail():S.view==='upload'?upload():S.view==='profile'?profile():browse();
-  $app.replaceChildren(S.msg?h('p',{class:'err'},S.msg):null,S.info?h('p',{class:'m'},S.info):null,v);
+  $app.replaceChildren(...[S.msg?h('p',{class:'err'},S.msg):null,S.info?h('p',{class:'m'},S.info):null,v].filter(Boolean));
 }
 document.addEventListener('focusout',()=>setTimeout(()=>{if(dirty)render(true)},50));
 
@@ -141,9 +142,11 @@ function profile(){
 
 function upload(){
   if(!me())return h('div',{class:'card'},'Create your profile first so people know who shared this. ',h('button',{class:'p',onclick:()=>{S.view='profile';render(true)}},'Go to profile'));
-  const t=h('input',{maxlength:80}),d=h('textarea',{maxlength:1000}),g=h('input',{placeholder:'e.g. game, writing, tool'}),f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),btn=h('button',{class:'p'},'Publish project'),pr=mkProg(true);
+  const t=h('input',{maxlength:80}),d=h('textarea',{maxlength:1000}),g=h('input',{placeholder:'e.g. game, writing, tool'}),f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),btn=h('button',{class:'p'},'Publish project'),pr=mkProg(true),er=h('p',{class:'err'});
   btn.onclick=async()=>{
-    if(!t.value.trim()||!f.files[0]){S.msg='A title and a file are required.';return render(true)}
+    er.textContent='';
+    if(!t.value.trim()||!f.files[0]){er.textContent='A title and a file are required.';return}
+    if(f.files[0].size>MAX_MB*1048576){er.textContent='This file is '+fmt(f.files[0].size)+', but the maximum is '+MAX_MB+' MB. Compress it into a zip or split it into smaller parts.';return}
     btn.disabled=true;btn.textContent='Uploading…';pr.el.style.display='';pr.set(0,'Preparing');
     try{const file=f.files[0],cvB=cv.files[0]?await shrink(cv.files[0],900):null,shB=[];
       for(const s of [...ss.files].slice(0,4))shB.push(await shrink(s,1400));
@@ -155,9 +158,9 @@ function upload(){
       pr.set(1,'Saving');
       const{data,error}=await sb.from('projects').insert({owner:uid,title:t.value.trim(),description:d.value.trim(),tags:g.value.trim(),file_path,file_name:file.name,file_size:file.size,cover_path,shots}).select().single();if(error)throw error;
       S.msg='';S.view='browse';await load();S.sel=data.id}
-    catch(x){S.msg='Upload failed: '+x.message;pr.el.style.display='none';btn.disabled=false;btn.textContent='Publish project'}
+    catch(x){er.textContent='Upload failed: '+x.message+(/maximum allowed size/i.test(x.message)?' (limit: '+MAX_MB+' MB per file)':'');pr.el.style.display='none';btn.disabled=false;btn.textContent='Publish project';return}
     render(true)};
-  return h('div',{class:'card'},h('h2',{},'Share a project'),h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,h('label',{},'Project file (zip, html, md, pdf…)'),f,h('label',{},'Thumbnail image (optional)'),cv,h('label',{},'Screenshots, up to 4 (optional)'),ss,pr.el,btn);
+  return h('div',{class:'card'},h('h2',{},'Share a project'),h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,h('label',{},'Project file (zip, html, md, pdf…). Maximum size: '+MAX_MB+' MB per file'),f,h('div',{class:'m',style:'margin:-6px 0 10px'},'Bigger project? Compress it into a zip first.'),h('label',{},'Thumbnail image (optional)'),cv,h('label',{},'Screenshots, up to 4 (optional)'),ss,er,pr.el,btn);
 }
 
 function detail(){
@@ -199,11 +202,13 @@ function editProj(){
   if(!p||p.owner!==uid){S.edit=null;return detail()}
   const t=h('input',{value:p.title,maxlength:80}),d=h('textarea',{maxlength:1000},p.description||''),g=h('input',{value:p.tags||''}),
     f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),
-    rmc=h('input',{type:'checkbox',style:'width:auto'}),btn=h('button',{class:'p'},'Save changes'),pr=mkProg(true),keep=new Set(p.shots||[]);
+    rmc=h('input',{type:'checkbox',style:'width:auto'}),btn=h('button',{class:'p'},'Save changes'),pr=mkProg(true),er=h('p',{class:'err'}),keep=new Set(p.shots||[]);
   const cur=h('div',{class:'shots'},(p.shots||[]).map(s=>{const i=img(s,''),b=h('button',{},'Remove');
     b.onclick=()=>{if(keep.has(s)){keep.delete(s);i.style.opacity=.3;b.textContent='Undo'}else{keep.add(s);i.style.opacity=1;b.textContent='Remove'}};return h('div',{},i,h('div',{},b))}));
   btn.onclick=async()=>{
-    if(!t.value.trim()){S.msg='A title is required.';return render(true)}
+    er.textContent='';
+    if(!t.value.trim()){er.textContent='A title is required.';return}
+    if(f.files[0]&&f.files[0].size>MAX_MB*1048576){er.textContent='This file is '+fmt(f.files[0].size)+', but the maximum is '+MAX_MB+' MB. Compress it into a zip first.';return}
     btn.disabled=true;btn.textContent='Saving…';
     try{const u={title:t.value.trim(),description:d.value.trim(),tags:g.value.trim()},drop=[],dropFile=[];
       pr.el.style.display='';pr.set(0,'Preparing');
@@ -220,14 +225,14 @@ function editProj(){
       const{error}=await sb.from('projects').update(u).eq('id',p.id);if(error)throw error;
       rmImg(drop);if(dropFile.length)sb.storage.from('files').remove(dropFile);
       S.edit=null;S.msg='';await load()}
-    catch(x){S.msg='Save failed: '+x.message;pr.el.style.display='none';btn.disabled=false;btn.textContent='Save changes'}
+    catch(x){er.textContent='Save failed: '+x.message;pr.el.style.display='none';btn.disabled=false;btn.textContent='Save changes';return}
     render(true)};
   return h('div',{class:'card'},h('h2',{},'Edit project'),
     h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,
-    h('label',{},'Replace project file (leave empty to keep '+(p.file_name||'current file')+')'),f,
+    h('label',{},'Replace project file (leave empty to keep '+(p.file_name||'current file')+'). Maximum size: '+MAX_MB+' MB'),f,
     h('label',{},'New thumbnail (leave empty to keep current)'),cv,p.cover_path?h('label',{},rmc,' Remove current thumbnail'):null,
     h('div',{style:'margin-top:10px'},h('label',{},'Screenshots (max 4 total)')),cur,h('label',{},'Add screenshots'),ss,
-    pr.el,h('div',{class:'row'},btn,h('button',{onclick:()=>{S.edit=null;S.msg='';render(true)}},'Cancel')));
+    er,pr.el,h('div',{class:'row'},btn,h('button',{onclick:()=>{S.edit=null;S.msg='';render(true)}},'Cancel')));
 }
 
 if(!SUPABASE_URL.startsWith('https://')||!window.supabase){render(true)}
