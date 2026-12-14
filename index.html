@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Projects Hub</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--tx:#14202b;--mut:#5d6b78;--bd:#d9e1e7;--ac:#0f7b6c;--acx:#fff;--st:#e0a030;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#10171d;--card:#18222b;--tx:#e9eff3;--mut:#93a3b0;--bd:#2a3844;--ac:#3cc9b0;--acx:#10171d;--st:#f0b84a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:900px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:22px;margin:0}h2{font-size:18px;margin:0 0 8px}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:7px 12px;cursor:pointer}
+button.on,button.p{background:var(--ac);color:var(--acx);border-color:var(--ac)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+input,textarea{width:100%;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:8px;margin:4px 0 10px}
+textarea{min-height:80px}
+label{font-size:14px;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.grid .card{margin:0;cursor:pointer}
+.m{color:var(--mut);font-size:14px}.tag{display:inline-block;background:var(--bg);border:1px solid var(--bd);border-radius:99px;padding:0 8px;font-size:12px;margin:2px 4px 2px 0}
+.st{color:var(--st);letter-spacing:1px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.st-btn{border:0;background:none;font-size:26px;padding:0 2px;color:var(--bd)}.st-btn.f{color:var(--st)}
+.err{color:#c0392b;font-size:14px}.link{border:0;background:none;color:var(--ac);padding:4px 0;text-decoration:underline}
+.thumb{width:calc(100% + 28px);margin:-14px -14px 10px;height:140px;object-fit:cover;display:block;border-radius:12px 12px 0 0;background:var(--bg)}
+.thumb.tall{height:220px}.ph{display:flex;align-items:center;justify-content:center;font-size:40px}
+.shots{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.shots img{height:120px;max-width:100%;border-radius:8px;border:1px solid var(--bd);cursor:zoom-in}.shots img.big{height:auto;width:100%;cursor:zoom-out}
+.avatar{width:96px;height:96px;border-radius:50%;object-fit:cover;display:block;margin-bottom:8px}.avatar.sm{width:28px;height:28px;margin:0}
+</style>
+</head>
+<body>
+<div class="w">
+<header><h1>🧩 Claude Projects Hub</h1><nav id="nav"></nav></header>
+<div id="app"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
+<script>
+// ===== 1. PASTE YOUR TWO SUPABASE VALUES HERE (Project Settings > API) =====
+const SUPABASE_URL='https://avclexrmmeypbviobeun.supabase.co';
+const SUPABASE_KEY='sb_publishable_B9jdoOxVPcmbETRRLqP6rA_JbPpNPE6';
+// ===========================================================================
+
+const h=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==='class')e.className=v;else if(x.startsWith('on'))e.addEventListener(x.slice(2),v);else e.setAttribute(x,v)}for(const c of k.flat())if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(c));return e};
+const S={session:null,mode:'login',profiles:{},projects:[],reviews:[],sugg:[],view:'browse',sel:null,edit:null,q:'',msg:'',info:'',ready:false};
+let sb=null,uid=null,dirty=false,asked=false;
+const $app=document.getElementById('app'),$nav=document.getElementById('nav');
+const me=()=>S.profiles[uid];
+const nameOf=id=>{const p=S.profiles[id];return p?(p.emoji||'🙂')+' '+p.name:'🙂 Someone'};
+const pub=path=>path?sb.storage.from('images').getPublicUrl(path).data.publicUrl:null;
+const img=(path,c)=>path?h('img',{src:pub(path),class:c,loading:'lazy',alt:''}):null;
+const avg=pid=>{const r=S.reviews.filter(x=>x.project_id===pid);return r.length?{v:r.reduce((a,b)=>a+b.rating,0)/r.length,n:r.length}:{v:0,n:0}};
+const stars=n=>'★'.repeat(Math.round(n))+'☆'.repeat(5-Math.round(n));
+const fmt=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+const tags=t=>(t||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>h('span',{class:'tag'},x));
+const shrink=async(f,max)=>{try{const b=await createImageBitmap(f),k=Math.min(1,max/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);c.getContext('2d').drawImage(b,0,0,c.width,c.height);return await new Promise((ok,no)=>c.toBlob(x=>x?ok(x):no(),'image/jpeg',.85))}catch(e){return f}};
+const up=async(bucket,blob,name)=>{const path=uid+'/'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'-'+name.replace(/[^\w.\-]/g,'_');const{error}=await sb.storage.from(bucket).upload(path,blob,{contentType:blob.type||undefined});if(error)throw error;return path};
+const rmImg=paths=>{paths=paths.filter(Boolean);if(paths.length)sb.storage.from('images').remove(paths)};
+
+async function load(){
+  const[a,b,c,d]=await Promise.all([sb.from('profiles').select('*'),sb.from('projects').select('*').order('created_at',{ascending:false}),sb.from('reviews').select('*'),sb.from('suggestions').select('*').order('created_at',{ascending:false})]);
+  const e=a.error||b.error||c.error||d.error;
+  if(e){S.msg='Could not load data: '+e.message+' (did you run setup.sql?)';return render(true)}
+  S.profiles=Object.fromEntries(a.data.map(x=>[x.id,x]));S.projects=b.data;S.reviews=c.data;S.sugg=d.data;S.ready=true;
+  if(!me()&&!asked){asked=true;S.view='profile';S.info='Welcome! Create your profile first so people know who you are.'}
+  render(true);
+}
+
+function render(force){
+  const a=document.activeElement;
+  if(!force&&a&&/INPUT|TEXTAREA/.test(a.tagName)&&$app.contains(a)){dirty=true;return}
+  dirty=false;
+  if(!sb){$app.replaceChildren(h('p',{class:'err'},'Setup needed: open index.html and paste your Supabase URL and public key at the top of the script.'));return}
+  const authed=S.session&&S.mode!=='newpass';
+  $nav.replaceChildren(...(authed?[['browse','Browse'],['upload','Upload'],['profile','My profile']].map(([v,l])=>h('button',{class:S.view===v&&!S.sel&&!S.edit?'on':'',onclick:()=>{S.view=v;S.sel=null;S.edit=null;S.msg='';S.info='';render(true)}},l)).concat(h('button',{onclick:()=>sb.auth.signOut()},'Log out')):[]));
+  const v=!authed?auth():S.edit?editProj():S.sel?detail():S.view==='upload'?upload():S.view==='profile'?profile():browse();
+  $app.replaceChildren(S.msg?h('p',{class:'err'},S.msg):null,S.info?h('p',{class:'m'},S.info):null,v);
+}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(dirty)render(true)},50));
+
+function auth(){
+  const m=S.mode,em=h('input',{type:'email',placeholder:'you@example.com',autocomplete:'email'}),pw=h('input',{type:'password',placeholder:'Password (8+ characters)',autocomplete:m==='login'?'current-password':'new-password'});
+  const go=async()=>{
+    S.msg='';S.info='';const email=em.value.trim(),redirect=location.href.split('#')[0].split('?')[0];
+    try{
+      if(m==='newpass'){if(pw.value.length<8)throw new Error('Use at least 8 characters.');const{error}=await sb.auth.updateUser({password:pw.value});if(error)throw error;S.mode='login';S.info='Password updated. You are logged in.'}
+      else if(m==='recover'){if(!email)throw new Error('Enter your email first.');const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:redirect});if(error)throw error;S.info='If that email has an account, a reset link is on its way.'}
+      else if(m==='signup'){if(!email)throw new Error('Enter your email.');if(pw.value.length<8)throw new Error('Use at least 8 characters.');const{data,error}=await sb.auth.signUp({email,password:pw.value,options:{emailRedirectTo:redirect}});if(error)throw error;if(!data.session){S.info='Check your email and click the confirmation link, then log in.';S.mode='login'}}
+      else{const{error}=await sb.auth.signInWithPassword({email,password:pw.value});if(error)throw error}
+    }catch(x){S.msg=x.message}
+    render(true)};
+  [em,pw].forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter')go()}));
+  const sw=(mode,label)=>h('button',{class:'link',onclick:()=>{S.mode=mode;S.msg='';S.info='';render(true)}},label);
+  const title={login:'Log in',signup:'Create an account',recover:'Reset your password',newpass:'Choose a new password'}[m];
+  const cta={login:'Log in',signup:'Sign up',recover:'Send reset link',newpass:'Save new password'}[m];
+  return h('div',{class:'card',style:'max-width:420px;margin:24px auto'},h('h2',{},title),
+    m!=='newpass'?h('div',{},h('label',{},'Email'),em):null,
+    m!=='recover'?h('div',{},h('label',{},m==='newpass'?'New password':'Password'),pw):null,
+    h('button',{class:'p',onclick:go},cta),
+    h('div',{style:'margin-top:10px'},m==='login'?[sw('signup','New here? Create an account'),h('br'),sw('recover','Forgot your password?')]:m==='newpass'?null:sw('login','Back to log in')));
+}
+
+function browse(){
+  const q=S.q.toLowerCase(),list=S.projects.filter(p=>!q||[p.title,p.description,p.tags,nameOf(p.owner)].join(' ').toLowerCase().includes(q));
+  const s=h('input',{placeholder:'Search projects, tags or people…',value:S.q});
+  s.addEventListener('input',()=>{S.q=s.value;clearTimeout(window._t);window._t=setTimeout(()=>{render(true);const i=$app.querySelector('input');i.focus();i.setSelectionRange(99,99)},250)});
+  return h('div',{},s,!S.ready?h('p',{class:'m'},'Loading…'):list.length?h('div',{class:'grid'},list.map(p=>{const r=avg(p.id);return h('div',{class:'card',onclick:()=>{S.sel=p.id;render(true)}},
+    p.cover_path?img(p.cover_path,'thumb'):h('div',{class:'thumb ph'},'🧩'),h('h2',{},p.title),h('div',{class:'m'},'by '+nameOf(p.owner)),h('p',{},(p.description||'').slice(0,110)),
+    h('div',{},tags(p.tags)),h('div',{class:'m'},r.n?h('span',{class:'st'},stars(r.v)):'No ratings yet',r.n?` ${r.v.toFixed(1)} (${r.n})`:''))})):h('p',{class:'m'},'No projects yet. Upload the first one!'));
+}
+
+function profile(){
+  const p=me()||{};
+  const ph=h('input',{type:'file',accept:'image/*'}),n=h('input',{value:p.name||'',maxlength:40}),e=h('input',{value:p.emoji||'🙂',maxlength:4}),b=h('textarea',{maxlength:300},p.bio||'');
+  const mine=S.projects.filter(x=>x.owner===uid);
+  return h('div',{},h('div',{class:'card'},h('h2',{},'Your identity'),img(p.photo_path,'avatar'),
+    h('label',{},'Display name'),n,h('label',{},'Avatar emoji'),e,h('label',{},'Profile photo (optional)'),ph,h('label',{},'Bio'),b,
+    h('button',{class:'p',onclick:async()=>{
+      if(!n.value.trim()){S.msg='Please enter a name.';return render(true)}
+      try{let photo=p.photo_path||null;if(ph.files[0]){photo=await up('images',await shrink(ph.files[0],400),'photo.jpg');rmImg([p.photo_path])}
+        const{error}=await sb.from('profiles').upsert({id:uid,name:n.value.trim(),emoji:e.value.trim()||'🙂',bio:b.value.trim(),photo_path:photo});if(error)throw error;S.msg='';S.info='Profile saved.';await load()}
+      catch(x){S.msg='Save failed: '+x.message}render(true)}},'Save profile')),
+    h('h2',{},'Your projects'),mine.length?mine.map(x=>h('div',{class:'card',style:'cursor:pointer',onclick:()=>{S.sel=x.id;render(true)}},x.title)):h('p',{class:'m'},'Nothing uploaded yet.'));
+}
+
+function upload(){
+  if(!me())return h('div',{class:'card'},'Create your profile first so people know who shared this. ',h('button',{class:'p',onclick:()=>{S.view='profile';render(true)}},'Go to profile'));
+  const t=h('input',{maxlength:80}),d=h('textarea',{maxlength:1000}),g=h('input',{placeholder:'e.g. game, writing, tool'}),f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),btn=h('button',{class:'p'},'Publish project');
+  btn.onclick=async()=>{
+    if(!t.value.trim()||!f.files[0]){S.msg='A title and a file are required.';return render(true)}
+    btn.disabled=true;btn.textContent='Uploading…';
+    try{const file=f.files[0],file_path=await up('files',file,file.name);
+      const cover_path=cv.files[0]?await up('images',await shrink(cv.files[0],900),'cover.jpg'):null,shots=[];
+      for(const s of [...ss.files].slice(0,4))shots.push(await up('images',await shrink(s,1400),'shot.jpg'));
+      const{data,error}=await sb.from('projects').insert({owner:uid,title:t.value.trim(),description:d.value.trim(),tags:g.value.trim(),file_path,file_name:file.name,file_size:file.size,cover_path,shots}).select().single();if(error)throw error;
+      S.msg='';S.view='browse';await load();S.sel=data.id}
+    catch(x){S.msg='Upload failed: '+x.message;btn.disabled=false;btn.textContent='Publish project'}
+    render(true)};
+  return h('div',{class:'card'},h('h2',{},'Share a project'),h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,h('label',{},'Project file (zip, html, md, pdf…)'),f,h('label',{},'Thumbnail image (optional)'),cv,h('label',{},'Screenshots, up to 4 (optional)'),ss,btn);
+}
+
+function detail(){
+  const p=S.projects.find(x=>x.id===S.sel);
+  if(!p)return h('div',{},h('button',{onclick:()=>{S.sel=null;render(true)}},'← Back'),h('p',{class:'m'},'Project not found.'));
+  const r=avg(p.id),revs=S.reviews.filter(x=>x.project_id===p.id),sg=S.sugg.filter(x=>x.project_id===p.id),own=p.owner===uid,mine=revs.find(x=>x.user_id===uid);let pick=mine?mine.rating:0;
+  const sb5=[1,2,3,4,5].map(i=>h('button',{class:'st-btn'+(i<=pick?' f':''),onclick:()=>{pick=i;sb5.forEach((b,j)=>b.className='st-btn'+(j<pick?' f':''))}},'★'));
+  const rt=h('textarea',{placeholder:'What did you think?'},mine?mine.body:''),st=h('textarea',{placeholder:'Idea to make it better…'});
+  const dbtn=h('button',{class:'p'},'⬇ Download '+(p.file_name||''));
+  dbtn.onclick=async()=>{try{const{data,error}=await sb.storage.from('files').createSignedUrl(p.file_path,120,{download:p.file_name||true});if(error)throw error;const a=document.createElement('a');a.href=data.signedUrl;document.body.append(a);a.click();a.remove();S.msg=''}catch(x){S.msg='Download failed: '+x.message;render(true)}};
+  const act=fn=>async()=>{try{await fn();S.msg='';await load()}catch(x){S.msg='Failed: '+(x.message||x)}render(true)};
+  const chk=({error})=>{if(error)throw error};
+  const author=S.profiles[p.owner];
+  return h('div',{},h('button',{onclick:()=>{S.sel=null;render(true)}},'← Back'),
+    h('div',{class:'card',style:'margin-top:12px'},img(p.cover_path,'thumb tall'),h('h2',{},p.title),
+      h('div',{class:'m row'},img(author?.photo_path,'avatar sm'),'by '+nameOf(p.owner)+(author?.bio?' — '+author.bio:'')),
+      h('p',{},p.description),(p.shots&&p.shots.length)?h('div',{class:'shots'},p.shots.map(s=>{const i=img(s,'');i.addEventListener('click',()=>i.classList.toggle('big'));return i})):null,h('div',{},tags(p.tags)),
+      h('p',{class:'m'},r.n?h('span',{class:'st'},stars(r.v)):'No ratings yet',r.n?` ${r.v.toFixed(1)} from ${r.n}`:'',p.file_size?' · '+fmt(p.file_size):''),
+      h('div',{class:'row'},dbtn,own?h('button',{onclick:()=>{S.edit=p.id;render(true)}},'✏️ Edit'):null,
+        own?h('button',{onclick:act(async()=>{chk(await sb.from('projects').delete().eq('id',p.id));sb.storage.from('files').remove([p.file_path]);rmImg([p.cover_path,...(p.shots||[])]);S.sel=null})},'Delete'):null)),
+    h('div',{class:'card'},h('h2',{},'Rate & review'),h('div',{},sb5),rt,
+      h('button',{class:'p',onclick:act(async()=>{if(!pick)throw new Error('Pick a star rating.');chk(await sb.from('reviews').upsert({project_id:p.id,user_id:uid,rating:pick,body:rt.value.trim()}))})},mine?'Update review':'Post review'),
+      revs.map(x=>h('div',{style:'margin-top:12px'},h('div',{},nameOf(x.user_id),' ',h('span',{class:'st'},stars(x.rating))),h('div',{},x.body)))),
+    h('div',{class:'card'},h('h2',{},'Suggestions'),st,h('button',{class:'p',onclick:act(async()=>{if(!st.value.trim())throw new Error('Write a suggestion first.');chk(await sb.from('suggestions').insert({project_id:p.id,user_id:uid,body:st.value.trim()}))})},'Send suggestion'),
+      sg.map(x=>h('div',{style:'margin-top:12px'},h('div',{class:'m'},nameOf(x.user_id)),h('div',{},x.body)))));
+}
+
+function editProj(){
+  const p=S.projects.find(x=>x.id===S.edit);
+  if(!p||p.owner!==uid){S.edit=null;return detail()}
+  const t=h('input',{value:p.title,maxlength:80}),d=h('textarea',{maxlength:1000},p.description||''),g=h('input',{value:p.tags||''}),
+    f=h('input',{type:'file'}),cv=h('input',{type:'file',accept:'image/*'}),ss=h('input',{type:'file',accept:'image/*',multiple:'multiple'}),
+    rmc=h('input',{type:'checkbox',style:'width:auto'}),btn=h('button',{class:'p'},'Save changes'),keep=new Set(p.shots||[]);
+  const cur=h('div',{class:'shots'},(p.shots||[]).map(s=>{const i=img(s,''),b=h('button',{},'Remove');
+    b.onclick=()=>{if(keep.has(s)){keep.delete(s);i.style.opacity=.3;b.textContent='Undo'}else{keep.add(s);i.style.opacity=1;b.textContent='Remove'}};return h('div',{},i,h('div',{},b))}));
+  btn.onclick=async()=>{
+    if(!t.value.trim()){S.msg='A title is required.';return render(true)}
+    btn.disabled=true;btn.textContent='Saving…';
+    try{const u={title:t.value.trim(),description:d.value.trim(),tags:g.value.trim()},drop=[],dropFile=[];
+      if(f.files[0]){const file=f.files[0];u.file_path=await up('files',file,file.name);u.file_name=file.name;u.file_size=file.size;dropFile.push(p.file_path)}
+      if(cv.files[0]){u.cover_path=await up('images',await shrink(cv.files[0],900),'cover.jpg');drop.push(p.cover_path)}else if(rmc.checked){u.cover_path=null;drop.push(p.cover_path)}
+      const shots=[...keep];(p.shots||[]).forEach(s=>{if(!keep.has(s))drop.push(s)});
+      for(const s of [...ss.files])if(shots.length<4)shots.push(await up('images',await shrink(s,1400),'shot.jpg'));
+      u.shots=shots;
+      const{error}=await sb.from('projects').update(u).eq('id',p.id);if(error)throw error;
+      rmImg(drop);if(dropFile.length)sb.storage.from('files').remove(dropFile);
+      S.edit=null;S.msg='';await load()}
+    catch(x){S.msg='Save failed: '+x.message;btn.disabled=false;btn.textContent='Save changes'}
+    render(true)};
+  return h('div',{class:'card'},h('h2',{},'Edit project'),
+    h('label',{},'Title'),t,h('label',{},'Description'),d,h('label',{},'Tags (comma separated)'),g,
+    h('label',{},'Replace project file (leave empty to keep '+(p.file_name||'current file')+')'),f,
+    h('label',{},'New thumbnail (leave empty to keep current)'),cv,p.cover_path?h('label',{},rmc,' Remove current thumbnail'):null,
+    h('div',{style:'margin-top:10px'},h('label',{},'Screenshots (max 4 total)')),cur,h('label',{},'Add screenshots'),ss,
+    h('div',{class:'row'},btn,h('button',{onclick:()=>{S.edit=null;S.msg='';render(true)}},'Cancel')));
+}
+
+if(!SUPABASE_URL.startsWith('https://')||!window.supabase){render(true)}
+else{
+  sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+  sb.auth.onAuthStateChange((ev,s)=>{
+    S.session=s;uid=s?s.user.id:null;
+    if(ev==='PASSWORD_RECOVERY')S.mode='newpass';
+    if(s&&ev!=='TOKEN_REFRESHED')setTimeout(load,0);
+    if(!s){Object.assign(S,{profiles:{},projects:[],reviews:[],sugg:[],ready:false,sel:null,edit:null,view:'browse'});asked=false}
+    render(true)});
+  render(true);
+}
+</script>
+</body>
+</html>
